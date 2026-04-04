@@ -39,9 +39,7 @@ public struct MailchkConfiguration {
     public static func fromEnvironment() throws -> MailchkConfiguration {
         guard let apiKey = ProcessInfo.processInfo.environment["MAILCHK_API_KEY"],
               !apiKey.isEmpty else {
-            throw MailchkError.configurationError(
-                message: "MAILCHK_API_KEY environment variable is required"
-            )
+            throw ConfigurationException(message: "MAILCHK_API_KEY environment variable is required")
         }
         
         let baseURL = ProcessInfo.processInfo.environment["MAILCHK_BASE_URL"] ?? "https://api.mailchk.io/v1"
@@ -129,11 +127,11 @@ public final class MailchkConfigurationBuilder {
     /// - Throws: Configuration error if required values are invalid
     public func build() throws -> MailchkConfiguration {
         guard !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw MailchkError.configurationError(message: "API key is required")
+            throw ConfigurationException(message: "API key is required")
         }
         
         guard timeout > 0 else {
-            throw MailchkError.configurationError(message: "Timeout must be greater than 0")
+            throw ConfigurationException(message: "Timeout must be greater than 0")
         }
         
         return MailchkConfiguration(

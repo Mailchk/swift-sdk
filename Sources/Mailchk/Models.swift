@@ -2,14 +2,13 @@ import Foundation
 
 // MARK: - MxRecord
 
-/// Represents an MX record for a domain
+/// An MX record for a domain.
 public struct MxRecord: Codable, Equatable, Hashable {
-    /// Mail exchange server hostname
+    /// Mail exchange server hostname.
     public let exchange: String
-    
-    /// Priority value (lower values have higher priority)
+    /// Priority value (lower = higher priority).
     public let priority: Int
-    
+
     public init(exchange: String, priority: Int) {
         self.exchange = exchange
         self.priority = priority
@@ -18,70 +17,38 @@ public struct MxRecord: Codable, Equatable, Hashable {
 
 // MARK: - ValidationResult
 
-/// Represents the result of email validation
+/// The result of validating a single email address.
 public struct ValidationResult: Codable, Equatable {
-    /// The validated email address
     public let email: String
-    
-    /// The email domain
     public let domain: String
-    
-    /// Whether the email is valid
     public let valid: Bool
-    
-    /// Whether it's a disposable/temporary email
     public let disposable: Bool
-    
-    /// Whether the domain is a known scam domain
     public let scamDomain: Bool
-    
-    /// Whether the domain has MX records
     public let mxExists: Bool
-    
-    /// MX records with exchange and priority
+    /// MX records for the domain. Absent or null in the API response is treated as an empty list.
     public let mxRecords: [MxRecord]
-    
-    /// Whether MX host is on a blacklist
     public let blacklistedMx: Bool
-    
-    /// Whether it's a free email provider (Gmail, Yahoo, etc.)
     public let freeEmail: Bool
-    
-    /// Suggested correction for misspelled domains
+    /// Suggested correction for misspelled domains.
     public let didYouMean: String?
-    
-    /// Risk level: low, medium, high, or critical
+    /// Risk level: low, medium, high, or critical.
     public let riskScore: RiskScore
-    
-    /// Specific reasons contributing to the risk score
     public let riskFactors: [String]
-    
-    /// Reason if the email is invalid
     public let reason: String?
-    
-    /// Identified email provider name
     public let emailProvider: String?
-    
-    /// Deliverability score from 0-100
+    /// Deliverability score from 0–100.
     public let deliverabilityScore: Int
-    
-    /// SPF record status: pass, fail, or none
+    /// SPF record status: "pass", "fail", or "none".
     public let spf: String
-    
-    /// DMARC record status: pass, fail, or none
+    /// DMARC record status: "pass", "fail", or "none".
     public let dmarc: String
-    
-    /// Canonical/normalized form of the email
     public let normalizedEmail: String
-    
-    /// Whether the email uses an alias
     public let isAliased: Bool
-    
-    /// Alias type: plus_addressing, dot_variation, etc.
+    /// Alias type: "plus_addressing", "dot_variation", "subdomain_addressing", "provider_alias", or nil.
     public let aliasType: String?
-    
+
     // MARK: - CodingKeys
-    
+
     enum CodingKeys: String, CodingKey {
         case email, domain, valid, disposable
         case scamDomain = "scam_domain"
@@ -100,307 +67,193 @@ public struct ValidationResult: Codable, Equatable {
         case isAliased = "is_aliased"
         case aliasType = "alias_type"
     }
-    
+
     // MARK: - Custom Decoding
-    
+
     public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        
-        email = try container.decode(String.self, forKey: .email)
-        domain = try container.decode(String.self, forKey: .domain)
-        valid = try container.decode(Bool.self, forKey: .valid)
-        disposable = try container.decode(Bool.self, forKey: .disposable)
-        scamDomain = try container.decode(Bool.self, forKey: .scamDomain)
-        mxExists = try container.decode(Bool.self, forKey: .mxExists)
-        mxRecords = try container.decodeIfPresent([MxRecord].self, forKey: .mxRecords) ?? []
-        blacklistedMx = try container.decode(Bool.self, forKey: .blacklistedMx)
-        freeEmail = try container.decode(Bool.self, forKey: .freeEmail)
-        didYouMean = try container.decodeIfPresent(String.self, forKey: .didYouMean)
-        
-        // Decode risk score with fallback
-        if let riskString = try container.decodeIfPresent(String.self, forKey: .riskScore) {
-            riskScore = RiskScore(rawValue: riskString) ?? .low
-        } else {
-            riskScore = .low
-        }
-        
-        riskFactors = try container.decodeIfPresent([String].self, forKey: .riskFactors) ?? []
-        reason = try container.decodeIfPresent(String.self, forKey: .reason)
-        emailProvider = try container.decodeIfPresent(String.self, forKey: .emailProvider)
-        deliverabilityScore = try container.decodeIfPresent(Int.self, forKey: .deliverabilityScore) ?? 0
-        spf = try container.decodeIfPresent(String.self, forKey: .spf) ?? "none"
-        dmarc = try container.decodeIfPresent(String.self, forKey: .dmarc) ?? "none"
-        normalizedEmail = try container.decodeIfPresent(String.self, forKey: .normalizedEmail) ?? email
-        isAliased = try container.decodeIfPresent(Bool.self, forKey: .isAliased) ?? false
-        aliasType = try container.decodeIfPresent(String.self, forKey: .aliasType)
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+
+        email = try c.decode(String.self, forKey: .email)
+        domain = try c.decode(String.self, forKey: .domain)
+        valid = try c.decode(Bool.self, forKey: .valid)
+        disposable = try c.decode(Bool.self, forKey: .disposable)
+        scamDomain = try c.decode(Bool.self, forKey: .scamDomain)
+        mxExists = try c.decode(Bool.self, forKey: .mxExists)
+        // mx_records may be absent or null — treat as empty list
+        mxRecords = try c.decodeIfPresent([MxRecord].self, forKey: .mxRecords) ?? []
+        blacklistedMx = try c.decode(Bool.self, forKey: .blacklistedMx)
+        freeEmail = try c.decode(Bool.self, forKey: .freeEmail)
+        didYouMean = try c.decodeIfPresent(String.self, forKey: .didYouMean)
+        riskScore = RiskScore(rawValue: try c.decodeIfPresent(String.self, forKey: .riskScore) ?? "") ?? .low
+        riskFactors = try c.decodeIfPresent([String].self, forKey: .riskFactors) ?? []
+        reason = try c.decodeIfPresent(String.self, forKey: .reason)
+        emailProvider = try c.decodeIfPresent(String.self, forKey: .emailProvider)
+        deliverabilityScore = try c.decodeIfPresent(Int.self, forKey: .deliverabilityScore) ?? 0
+        spf = try c.decodeIfPresent(String.self, forKey: .spf) ?? "none"
+        dmarc = try c.decodeIfPresent(String.self, forKey: .dmarc) ?? "none"
+        normalizedEmail = try c.decodeIfPresent(String.self, forKey: .normalizedEmail) ?? email
+        isAliased = try c.decodeIfPresent(Bool.self, forKey: .isAliased) ?? false
+        aliasType = try c.decodeIfPresent(String.self, forKey: .aliasType)
+    }
+
+    // MARK: - Memberwise Init (for testing)
+
+    public init(
+        email: String,
+        domain: String,
+        valid: Bool,
+        disposable: Bool,
+        scamDomain: Bool,
+        mxExists: Bool,
+        mxRecords: [MxRecord],
+        blacklistedMx: Bool,
+        freeEmail: Bool,
+        didYouMean: String?,
+        riskScore: RiskScore,
+        riskFactors: [String],
+        reason: String?,
+        emailProvider: String?,
+        deliverabilityScore: Int,
+        spf: String,
+        dmarc: String,
+        normalizedEmail: String,
+        isAliased: Bool,
+        aliasType: String?
+    ) {
+        self.email = email
+        self.domain = domain
+        self.valid = valid
+        self.disposable = disposable
+        self.scamDomain = scamDomain
+        self.mxExists = mxExists
+        self.mxRecords = mxRecords
+        self.blacklistedMx = blacklistedMx
+        self.freeEmail = freeEmail
+        self.didYouMean = didYouMean
+        self.riskScore = riskScore
+        self.riskFactors = riskFactors
+        self.reason = reason
+        self.emailProvider = emailProvider
+        self.deliverabilityScore = deliverabilityScore
+        self.spf = spf
+        self.dmarc = dmarc
+        self.normalizedEmail = normalizedEmail
+        self.isAliased = isAliased
+        self.aliasType = aliasType
     }
 }
 
-// MARK: - ValidationResult Extensions
+// MARK: - ValidationResult Helpers
 
 public extension ValidationResult {
-    /// Returns true if the email is valid and not high risk
+    /// True if the email is valid and risk score is low or medium.
     var isSafe: Bool {
-        return valid && !isHighRisk
+        valid && (riskScore == .low || riskScore == .medium)
     }
-    
-    /// Returns true if the email has high or critical risk
+
+    /// True if risk score is high or critical.
     var isHighRisk: Bool {
-        return riskScore == .high || riskScore == .critical
+        riskScore == .high || riskScore == .critical
     }
-    
-    /// Returns true if the deliverability score meets the threshold (default 50)
+
+    /// True if deliverability score meets the given threshold (default 50).
     func isDeliverable(threshold: Int = 50) -> Bool {
-        return deliverabilityScore >= threshold
+        deliverabilityScore >= threshold
     }
-    
-    /// Returns true if both SPF and DMARC pass
+
+    /// True if both SPF and DMARC are "pass".
     var hasValidAuth: Bool {
-        return spf == "pass" && dmarc == "pass"
+        spf == "pass" && dmarc == "pass"
     }
-    
-    /// Returns a user-friendly status description
+
+    /// User-friendly status string.
     var statusDescription: String {
-        if isSafe {
-            return "Safe"
-        } else if valid && isHighRisk {
-            return "Risky"
-        } else {
-            return "Invalid"
-        }
+        if isSafe { return "Safe" }
+        if valid && isHighRisk { return "Risky" }
+        return "Invalid"
     }
 }
 
 // MARK: - RiskScore
 
-/// Email risk assessment levels
+/// Email risk assessment levels.
 public enum RiskScore: String, Codable, CaseIterable {
     case low = "low"
-    case medium = "medium" 
+    case medium = "medium"
     case high = "high"
     case critical = "critical"
-    
-    /// User-friendly description of the risk level
+
     public var description: String {
         switch self {
-        case .low:
-            return "Low Risk"
-        case .medium:
-            return "Medium Risk"
-        case .high:
-            return "High Risk"
-        case .critical:
-            return "Critical Risk"
+        case .low:      return "Low Risk"
+        case .medium:   return "Medium Risk"
+        case .high:     return "High Risk"
+        case .critical: return "Critical Risk"
         }
     }
-    
-    /// Color representation for UI display
+
     public var colorName: String {
         switch self {
-        case .low:
-            return "green"
-        case .medium:
-            return "yellow"
-        case .high:
-            return "orange"
-        case .critical:
-            return "red"
+        case .low:      return "green"
+        case .medium:   return "yellow"
+        case .high:     return "orange"
+        case .critical: return "red"
         }
     }
 }
 
 // MARK: - BulkValidationResult
 
-/// Represents the result of bulk email validation
-public struct BulkValidationResult: Codable, Equatable {
-    /// Total number of emails validated
+/// The result of validating multiple email addresses.
+///
+/// Aggregate counts are computed client-side from the results list;
+/// the API only returns `{"results": [...]}`.
+public struct BulkValidationResult {
+    /// Total number of emails validated.
     public let total: Int
-    
-    /// Number of valid emails
+    /// Number of valid emails.
     public let valid: Int
-    
-    /// Number of invalid emails
+    /// Number of invalid emails.
     public let invalid: Int
-    
-    /// Number of disposable emails
+    /// Number of disposable emails.
     public let disposable: Int
-    
-    /// Individual validation results
+    /// Individual validation results.
     public let results: [ValidationResult]
-    
-    public init(total: Int, valid: Int, invalid: Int, disposable: Int, results: [ValidationResult]) {
-        self.total = total
-        self.valid = valid
-        self.invalid = invalid
-        self.disposable = disposable
+
+    /// Build from a raw results list, computing counts automatically.
+    public init(from results: [ValidationResult]) {
         self.results = results
+        self.total = results.count
+        self.valid = results.filter { $0.valid }.count
+        self.invalid = results.filter { !$0.valid }.count
+        self.disposable = results.filter { $0.disposable }.count
     }
 }
 
-// MARK: - BulkValidationResult Extensions
+// MARK: - BulkValidationResult Helpers
 
 public extension BulkValidationResult {
-    /// Percentage of valid emails
+    /// Percentage of valid emails (0.0–100.0).
     var validPercentage: Double {
         guard total > 0 else { return 0.0 }
         return Double(valid) / Double(total) * 100.0
     }
-    
-    /// Percentage of invalid emails
-    var invalidPercentage: Double {
-        guard total > 0 else { return 0.0 }
-        return Double(invalid) / Double(total) * 100.0
-    }
-    
-    /// Percentage of disposable emails
+
+    /// Percentage of disposable emails (0.0–100.0).
     var disposablePercentage: Double {
         guard total > 0 else { return 0.0 }
         return Double(disposable) / Double(total) * 100.0
     }
-    
-    /// Filter results to only valid emails
-    var validEmails: [ValidationResult] {
-        return results.filter { $0.valid }
-    }
-    
-    /// Filter results to only invalid emails
-    var invalidEmails: [ValidationResult] {
-        return results.filter { !$0.valid }
-    }
-    
-    /// Filter results to only disposable emails
-    var disposableEmails: [ValidationResult] {
-        return results.filter { $0.disposable }
-    }
-    
-    /// Filter results to only safe emails (valid and low risk)
-    var safeEmails: [ValidationResult] {
-        return results.filter { $0.isSafe }
-    }
-    
-    /// Filter results to only high risk emails
-    var highRiskEmails: [ValidationResult] {
-        return results.filter { $0.isHighRisk }
-    }
-}
 
-// MARK: - UsageInfo
+    /// Percentage of invalid emails (0.0–100.0).
+    var invalidPercentage: Double {
+        guard total > 0 else { return 0.0 }
+        return Double(invalid) / Double(total) * 100.0
+    }
 
-/// Represents API usage information
-public struct UsageInfo: Codable, Equatable {
-    /// Current plan name
-    public let plan: String
-    
-    /// Number of API calls used
-    public let used: Int
-    
-    /// API call limit for current plan
-    public let limit: Int
-    
-    /// Remaining API calls
-    public let remaining: Int
-    
-    /// When the quota resets (ISO 8601 format)
-    public let resetDate: String
-    
-    // MARK: - CodingKeys
-    
-    enum CodingKeys: String, CodingKey {
-        case plan, used, limit, remaining
-        case resetDate = "reset_date"
-    }
-    
-    public init(plan: String, used: Int, limit: Int, remaining: Int, resetDate: String) {
-        self.plan = plan
-        self.used = used
-        self.limit = limit
-        self.remaining = remaining
-        self.resetDate = resetDate
-    }
-}
-
-// MARK: - UsageInfo Extensions
-
-public extension UsageInfo {
-    /// Percentage of quota used
-    var percentageUsed: Double {
-        guard limit > 0 else { return 0.0 }
-        return Double(used) / Double(limit) * 100.0
-    }
-    
-    /// Whether quota is nearly exhausted (default threshold: 90%)
-    func isQuotaNearlyExhausted(threshold: Double = 90.0) -> Bool {
-        return percentageUsed > threshold
-    }
-    
-    /// Whether quota is completely exhausted
-    var isQuotaExhausted: Bool {
-        return remaining <= 0
-    }
-    
-    /// Parse reset date as Date
-    var resetDateTime: Date? {
-        let formatter = ISO8601DateFormatter()
-        return formatter.date(from: resetDate)
-    }
-    
-    /// Days until quota resets
-    var daysUntilReset: Int? {
-        guard let resetTime = resetDateTime else { return nil }
-        let calendar = Calendar.current
-        let now = Date()
-        let components = calendar.dateComponents([.day], from: now, to: resetTime)
-        return components.day
-    }
-    
-    /// Usage status description
-    var usageStatus: UsageStatus {
-        if isQuotaExhausted {
-            return .exhausted
-        } else if isQuotaNearlyExhausted() {
-            return .nearlyExhausted
-        } else if percentageUsed > 50 {
-            return .moderate
-        } else {
-            return .light
-        }
-    }
-}
-
-// MARK: - UsageStatus
-
-/// Usage status levels
-public enum UsageStatus: String, CaseIterable {
-    case light = "light"
-    case moderate = "moderate"
-    case nearlyExhausted = "nearly_exhausted"
-    case exhausted = "exhausted"
-    
-    /// User-friendly description
-    public var description: String {
-        switch self {
-        case .light:
-            return "Light Usage"
-        case .moderate:
-            return "Moderate Usage"
-        case .nearlyExhausted:
-            return "Nearly Exhausted"
-        case .exhausted:
-            return "Quota Exhausted"
-        }
-    }
-    
-    /// Color representation for UI
-    public var colorName: String {
-        switch self {
-        case .light:
-            return "green"
-        case .moderate:
-            return "yellow"
-        case .nearlyExhausted:
-            return "orange"
-        case .exhausted:
-            return "red"
-        }
-    }
+    var validEmails: [ValidationResult]      { results.filter { $0.valid } }
+    var invalidEmails: [ValidationResult]    { results.filter { !$0.valid } }
+    var disposableEmails: [ValidationResult] { results.filter { $0.disposable } }
+    var safeEmails: [ValidationResult]       { results.filter { $0.isSafe } }
+    var highRiskEmails: [ValidationResult]   { results.filter { $0.isHighRisk } }
 }

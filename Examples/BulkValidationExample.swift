@@ -262,7 +262,7 @@ struct BulkValidationExample: View {
             .filter { !$0.isEmpty }
         
         Task {
-            await bulkValidator.validateEmails(emails)
+            await bulkValidator.validateEmails(emails)  // calls validateBulk internally
         }
     }
 }
@@ -407,31 +407,27 @@ struct FilteredResultsView: View {
 class BulkEmailValidator: ObservableObject {
     @Published var result: BulkValidationResult?
     @Published var isValidating: Bool = false
-    @Published var error: MailchkError?
-    
+    @Published var error: MailchkException?
+
     private let client: MailchkClient
-    
+
     init(client: MailchkClient) {
         self.client = client
     }
-    
+
     func validateEmails(_ emails: [String]) async {
         guard !emails.isEmpty else { return }
-        
+
         isValidating = true
         error = nil
-        
+
         do {
-            let validationResult = try await client.validateEmails(emails)
+            let validationResult = try await client.validateBulk(emails)
             result = validationResult
         } catch {
-            if let mailchkError = error as? MailchkError {
-                self.error = mailchkError
-            } else {
-                self.error = .unknown(message: error.localizedDescription)
-            }
+            self.error = error as? MailchkException ?? MailchkException(message: error.localizedDescription)
         }
-        
+
         isValidating = false
     }
     

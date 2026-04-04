@@ -2,239 +2,154 @@ import XCTest
 @testable import Mailchk
 
 final class ErrorsTests: XCTestCase {
-    
-    // MARK: - Error Description Tests
-    
-    func testMailchkError_ErrorDescription() {
-        let authError = MailchkError.authenticationFailed(message: "Invalid API key")
-        let rateLimitError = MailchkError.rateLimitExceeded(retryAfter: 60, message: "Too many requests")
-        let validationError = MailchkError.validationFailed(message: "Invalid email format")
-        let serverError = MailchkError.serverError(statusCode: 500, message: "Internal error")
-        let networkError = MailchkError.networkError(underlying: URLError(.notConnectedToInternet))
-        let configError = MailchkError.configurationError(message: "Missing API key")
-        let decodingError = MailchkError.decodingError(underlying: NSError(domain: "test", code: 1))
-        let invalidResponseError = MailchkError.invalidResponse(message: "Unexpected response")
-        let unknownError = MailchkError.unknown(message: "Something went wrong")
-        
-        XCTAssertTrue(authError.errorDescription?.contains("Authentication failed") == true)
-        XCTAssertTrue(rateLimitError.errorDescription?.contains("Rate limit exceeded") == true)
-        XCTAssertTrue(validationError.errorDescription?.contains("Validation failed") == true)
-        XCTAssertTrue(serverError.errorDescription?.contains("Server error (500)") == true)
-        XCTAssertTrue(networkError.errorDescription?.contains("Network error") == true)
-        XCTAssertTrue(configError.errorDescription?.contains("Configuration error") == true)
-        XCTAssertTrue(decodingError.errorDescription?.contains("Failed to parse response") == true)
-        XCTAssertTrue(invalidResponseError.errorDescription?.contains("Invalid response") == true)
-        XCTAssertTrue(unknownError.errorDescription?.contains("Unknown error") == true)
+
+    // MARK: - MailchkException Base
+
+    func testMailchkException_MessageAndDescription() {
+        let e = MailchkException(message: "Something went wrong")
+        XCTAssertEqual(e.message, "Something went wrong")
+        XCTAssertEqual(e.errorDescription, "Something went wrong")
+        XCTAssertEqual(e.description, "Something went wrong")
     }
-    
-    func testMailchkError_FailureReason() {
-        let authError = MailchkError.authenticationFailed(message: "Invalid API key")
-        let rateLimitError = MailchkError.rateLimitExceeded(retryAfter: 60, message: "Too many requests")
-        let validationError = MailchkError.validationFailed(message: "Invalid email format")
-        
-        XCTAssertEqual(authError.failureReason, "The API key is invalid or missing")
-        XCTAssertEqual(rateLimitError.failureReason, "Too many requests have been made")
-        XCTAssertEqual(validationError.failureReason, "The request parameters are invalid")
+
+    // MARK: - AuthenticationException
+
+    func testAuthenticationException_IsMailchkException() {
+        let e = AuthenticationException(message: "Invalid API key")
+        XCTAssertTrue(e is MailchkException)
+        XCTAssertEqual(e.message, "Invalid API key")
     }
-    
-    func testMailchkError_RecoverySuggestion() {
-        let authError = MailchkError.authenticationFailed(message: "Invalid API key")
-        let rateLimitError = MailchkError.rateLimitExceeded(retryAfter: 30, message: "Too many requests")
-        let rateLimitErrorNoRetryAfter = MailchkError.rateLimitExceeded(retryAfter: nil, message: "Too many requests")
-        
-        XCTAssertTrue(authError.recoverySuggestion?.contains("Check that your API key") == true)
-        XCTAssertTrue(rateLimitError.recoverySuggestion?.contains("Wait 30 seconds") == true)
-        XCTAssertTrue(rateLimitErrorNoRetryAfter.recoverySuggestion?.contains("Wait a moment") == true)
+
+    // MARK: - RateLimitException
+
+    func testRateLimitException_WithRetryAfter() {
+        let e = RateLimitException(message: "Too many requests", retryAfter: 60)
+        XCTAssertTrue(e is MailchkException)
+        XCTAssertEqual(e.retryAfter, 60)
+        XCTAssertEqual(e.message, "Too many requests")
     }
-    
-    // MARK: - Error Properties Tests
-    
-    func testMailchkError_IsRetryable() {
-        let retryableErrors: [MailchkError] = [
-            .rateLimitExceeded(retryAfter: 60, message: "Rate limited"),
-            .serverError(statusCode: 500, message: "Server error"),
-            .networkError(underlying: URLError(.notConnectedToInternet))
-        ]
-        
-        let nonRetryableErrors: [MailchkError] = [
-            .authenticationFailed(message: "Invalid API key"),
-            .validationFailed(message: "Invalid email"),
-            .configurationError(message: "Missing config"),
-            .decodingError(underlying: NSError(domain: "test", code: 1)),
-            .invalidResponse(message: "Invalid response"),
-            .unknown(message: "Unknown error")
-        ]
-        
-        for error in retryableErrors {
-            XCTAssertTrue(error.isRetryable, "Expected \(error) to be retryable")
-        }
-        
-        for error in nonRetryableErrors {
-            XCTAssertFalse(error.isRetryable, "Expected \(error) to not be retryable")
-        }
+
+    func testRateLimitException_WithoutRetryAfter() {
+        let e = RateLimitException(message: "Rate limited", retryAfter: nil)
+        XCTAssertNil(e.retryAfter)
     }
-    
-    func testMailchkError_RetryDelay() {
-        let rateLimitWithRetryAfter = MailchkError.rateLimitExceeded(retryAfter: 120, message: "Rate limited")
-        let rateLimitWithoutRetryAfter = MailchkError.rateLimitExceeded(retryAfter: nil, message: "Rate limited")
-        let serverError = MailchkError.serverError(statusCode: 500, message: "Server error")
-        let networkError = MailchkError.networkError(underlying: URLError(.notConnectedToInternet))
-        let authError = MailchkError.authenticationFailed(message: "Invalid API key")
-        
-        XCTAssertEqual(rateLimitWithRetryAfter.retryDelay, 120)
-        XCTAssertEqual(rateLimitWithoutRetryAfter.retryDelay, 60)
-        XCTAssertEqual(serverError.retryDelay, 5.0)
-        XCTAssertEqual(networkError.retryDelay, 2.0)
-        XCTAssertNil(authError.retryDelay)
+
+    // MARK: - ValidationException
+
+    func testValidationException_WithCode() {
+        let e = ValidationException(message: "Bad email", code: "invalid_email")
+        XCTAssertTrue(e is MailchkException)
+        XCTAssertEqual(e.message, "Bad email")
+        XCTAssertEqual(e.code, "invalid_email")
     }
-    
-    func testMailchkError_ShouldReport() {
-        let userErrors: [MailchkError] = [
-            .authenticationFailed(message: "Invalid API key"),
-            .validationFailed(message: "Invalid email"),
-            .configurationError(message: "Missing config")
-        ]
-        
-        let serviceErrors: [MailchkError] = [
-            .rateLimitExceeded(retryAfter: 60, message: "Rate limited"),
-            .serverError(statusCode: 500, message: "Server error"),
-            .networkError(underlying: URLError(.notConnectedToInternet)),
-            .decodingError(underlying: NSError(domain: "test", code: 1)),
-            .invalidResponse(message: "Invalid response"),
-            .unknown(message: "Unknown error")
-        ]
-        
-        for error in userErrors {
-            XCTAssertFalse(error.shouldReport, "Expected \(error) to not be reported")
-        }
-        
-        for error in serviceErrors {
-            XCTAssertTrue(error.shouldReport, "Expected \(error) to be reported")
-        }
+
+    func testValidationException_WithoutCode() {
+        let e = ValidationException(message: "Validation failed", code: nil)
+        XCTAssertNil(e.code)
     }
-    
-    // MARK: - HTTP Error Creation Tests
-    
-    func testMailchkError_FromHTTPResponse_401() {
+
+    // MARK: - ApiException
+
+    func testApiException_CarriesStatusCode() {
+        let e = ApiException(message: "Internal Server Error", statusCode: 500)
+        XCTAssertTrue(e is MailchkException)
+        XCTAssertEqual(e.statusCode, 500)
+        XCTAssertEqual(e.message, "Internal Server Error")
+    }
+
+    // MARK: - NetworkException
+
+    func testNetworkException_WrapsUnderlyingError() {
+        let underlying = URLError(.notConnectedToInternet)
+        let e = NetworkException(underlying: underlying)
+        XCTAssertTrue(e is MailchkException)
+        XCTAssertEqual((e.underlying as? URLError)?.code, .notConnectedToInternet)
+    }
+
+    // MARK: - ConfigurationException
+
+    func testConfigurationException_IsMailchkException() {
+        let e = ConfigurationException(message: "API key cannot be empty")
+        XCTAssertTrue(e is MailchkException)
+        XCTAssertEqual(e.message, "API key cannot be empty")
+    }
+
+    // MARK: - makeMailchkError factory
+
+    func testFactory_401_ReturnsAuthenticationException() {
         let response = HTTPURLResponse(
             url: URL(string: "https://api.test.com")!,
-            statusCode: 401,
-            httpVersion: nil,
-            headerFields: nil
-        )!
-        
-        let error = MailchkError.from(httpResponse: response, data: nil)
-        
-        guard case .authenticationFailed = error else {
-            XCTFail("Expected authenticationFailed error")
-            return
-        }
+            statusCode: 401, httpVersion: nil, headerFields: nil)!
+        let error = makeMailchkError(from: response, data: nil)
+        XCTAssertTrue(error is AuthenticationException)
     }
-    
-    func testMailchkError_FromHTTPResponse_429_WithRetryAfter() {
+
+    func testFactory_429_WithRetryAfterHeader_ReturnsRateLimitExceptionWithSeconds() {
         let response = HTTPURLResponse(
             url: URL(string: "https://api.test.com")!,
-            statusCode: 429,
-            httpVersion: nil,
-            headerFields: ["Retry-After": "120"]
-        )!
-        
-        let error = MailchkError.from(httpResponse: response, data: nil)
-        
-        guard case .rateLimitExceeded(let retryAfter, _) = error else {
-            XCTFail("Expected rateLimitExceeded error")
-            return
-        }
-        
-        XCTAssertEqual(retryAfter, 120)
+            statusCode: 429, httpVersion: nil,
+            headerFields: ["Retry-After": "120"])!
+        let error = makeMailchkError(from: response, data: nil)
+        let rle = error as! RateLimitException
+        XCTAssertEqual(rle.retryAfter, 120)
     }
-    
-    func testMailchkError_FromHTTPResponse_400() {
+
+    func testFactory_429_NoRetryAfterHeader_RetryAfterIsNil() {
         let response = HTTPURLResponse(
             url: URL(string: "https://api.test.com")!,
-            statusCode: 400,
-            httpVersion: nil,
-            headerFields: nil
-        )!
-        
-        let error = MailchkError.from(httpResponse: response, data: nil)
-        
-        guard case .validationFailed = error else {
-            XCTFail("Expected validationFailed error")
-            return
-        }
+            statusCode: 429, httpVersion: nil, headerFields: nil)!
+        let error = makeMailchkError(from: response, data: nil)
+        let rle = error as! RateLimitException
+        XCTAssertNil(rle.retryAfter)
     }
-    
-    func testMailchkError_FromHTTPResponse_500() {
+
+    func testFactory_400_WithMessageAndCode_PopulatesFields() {
         let response = HTTPURLResponse(
             url: URL(string: "https://api.test.com")!,
-            statusCode: 500,
-            httpVersion: nil,
-            headerFields: nil
-        )!
-        
-        let error = MailchkError.from(httpResponse: response, data: nil)
-        
-        guard case .serverError(let statusCode, _) = error else {
-            XCTFail("Expected serverError")
-            return
-        }
-        
-        XCTAssertEqual(statusCode, 500)
+            statusCode: 400, httpVersion: nil, headerFields: nil)!
+        let body = #"{"message":"Invalid format","code":"bad_email"}"#.data(using: .utf8)
+        let error = makeMailchkError(from: response, data: body)
+        let ve = error as! ValidationException
+        XCTAssertEqual(ve.message, "Invalid format")
+        XCTAssertEqual(ve.code, "bad_email")
     }
-    
-    func testMailchkError_FromHTTPResponse_WithErrorMessageInBody() {
+
+    func testFactory_400_WithNoBody_UsesDefaultMessage() {
         let response = HTTPURLResponse(
             url: URL(string: "https://api.test.com")!,
-            statusCode: 400,
-            httpVersion: nil,
-            headerFields: nil
-        )!
-        
-        let errorData = """
-        {
-            "error": "Invalid email format provided"
-        }
-        """.data(using: .utf8)!
-        
-        let error = MailchkError.from(httpResponse: response, data: errorData)
-        
-        guard case .validationFailed(let message) = error else {
-            XCTFail("Expected validationFailed error")
-            return
-        }
-        
-        XCTAssertEqual(message, "Invalid email format provided")
+            statusCode: 400, httpVersion: nil, headerFields: nil)!
+        let error = makeMailchkError(from: response, data: nil)
+        XCTAssertTrue(error is ValidationException)
     }
-    
-    func testMailchkError_FromHTTPResponse_UnknownStatusCode() {
+
+    func testFactory_500_ReturnsApiException() {
         let response = HTTPURLResponse(
             url: URL(string: "https://api.test.com")!,
-            statusCode: 418, // I'm a teapot
-            httpVersion: nil,
-            headerFields: nil
-        )!
-        
-        let error = MailchkError.from(httpResponse: response, data: nil)
-        
-        guard case .invalidResponse(let message) = error else {
-            XCTFail("Expected invalidResponse error")
-            return
-        }
-        
-        XCTAssertTrue(message.contains("418"))
+            statusCode: 500, httpVersion: nil, headerFields: nil)!
+        let error = makeMailchkError(from: response, data: nil)
+        let ae = error as! ApiException
+        XCTAssertEqual(ae.statusCode, 500)
     }
-    
-    // MARK: - Equatable Tests
-    
-    func testMailchkError_Equatable() {
-        let authError1 = MailchkError.authenticationFailed(message: "Invalid API key")
-        let authError2 = MailchkError.authenticationFailed(message: "Invalid API key")
-        let authError3 = MailchkError.authenticationFailed(message: "Different message")
-        let validationError = MailchkError.validationFailed(message: "Invalid email")
-        
-        XCTAssertEqual(authError1, authError2)
-        XCTAssertNotEqual(authError1, authError3)
-        XCTAssertNotEqual(authError1, validationError)
+
+    func testFactory_503_ReturnsApiException() {
+        let response = HTTPURLResponse(
+            url: URL(string: "https://api.test.com")!,
+            statusCode: 503, httpVersion: nil, headerFields: nil)!
+        let error = makeMailchkError(from: response, data: nil)
+        let ae = error as! ApiException
+        XCTAssertEqual(ae.statusCode, 503)
+    }
+
+    func testFactory_UnknownStatusCode_ReturnsBaseMailchkException() {
+        let response = HTTPURLResponse(
+            url: URL(string: "https://api.test.com")!,
+            statusCode: 418, httpVersion: nil, headerFields: nil)!
+        let error = makeMailchkError(from: response, data: nil)
+        // Not a subclass — just base MailchkException
+        XCTAssertFalse(error is AuthenticationException)
+        XCTAssertFalse(error is RateLimitException)
+        XCTAssertFalse(error is ValidationException)
+        XCTAssertFalse(error is ApiException)
+        XCTAssertTrue(error.message.contains("418"))
     }
 }

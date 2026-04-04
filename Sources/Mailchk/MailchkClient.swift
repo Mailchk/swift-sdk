@@ -1,189 +1,202 @@
 import Foundation
 
+// MARK: - Email Regex
+
+/// Matches valid email addresses per the API specification.
+private let emailRegex = try! NSRegularExpression(pattern: #"^[^\s@]+@[^\s@]+\.[^\s@]+$"#)
+
 // MARK: - MailchkClient
 
-/// Main client for the Mailchk email validation API
-@MainActor
-public final class MailchkClient: ObservableObject {
-    
+/// Main client for the Mailchk email validation API.
+public final class MailchkClient {
+
     // MARK: - Properties
-    
+
     private let httpClient: HTTPClient
-    
-    /// Current configuration
+
+    /// Active configuration for this client.
     public let configuration: MailchkConfiguration
-    
+
     // MARK: - Initialization
-    
-    /// Create a new Mailchk client
-    /// - Parameter configuration: Client configuration
+
+    /// Create a client with the given configuration.
     public init(configuration: MailchkConfiguration) throws {
-        guard !configuration.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw MailchkError.configurationError(message: "API key cannot be empty")
+        let trimmedKey = configuration.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedKey.isEmpty else {
+            throw ConfigurationException(message: "API key cannot be empty")
         }
-        
         guard let baseURL = URL(string: configuration.baseURL) else {
-            throw MailchkError.configurationError(message: "Invalid base URL: \(configuration.baseURL)")
+            throw ConfigurationException(message: "Invalid base URL: \(configuration.baseURL)")
         }
-        
+
         self.configuration = configuration
-        
+
         let sessionConfig = URLSessionConfiguration.default
         sessionConfig.timeoutIntervalForRequest = configuration.timeout
         sessionConfig.timeoutIntervalForResource = configuration.timeout
-        
         let session = URLSession(configuration: sessionConfig)
-        self.httpClient = HTTPClient(baseURL: baseURL, apiKey: configuration.apiKey, session: session)
+
+        self.httpClient = HTTPClient(baseURL: baseURL, apiKey: trimmedKey, session: session)
     }
-    
-    /// Create a new Mailchk client with just an API key
-    /// - Parameter apiKey: Your Mailchk API key
+
+    /// Create a client with just an API key (uses default base URL and timeout).
     public convenience init(apiKey: String) throws {
-        let config = MailchkConfiguration(apiKey: apiKey)
-        try self.init(configuration: config)
+        try self.init(configuration: MailchkConfiguration(apiKey: apiKey))
+    }
+
+    /// Internal initializer that accepts a custom URLSession (used for testing).
+    internal init(configuration: MailchkConfiguration, session: URLSession) throws {
+        let trimmedKey = configuration.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedKey.isEmpty else {
+            throw ConfigurationException(message: "API key cannot be empty")
+        }
+        guard let baseURL = URL(string: configuration.baseURL) else {
+            throw ConfigurationException(message: "Invalid base URL: \(configuration.baseURL)")
+        }
+
+        self.configuration = configuration
+        self.httpClient = HTTPClient(baseURL: baseURL, apiKey: trimmedKey, session: session)
     }
 }
 
-// MARK: - Email Validation
+// MARK: - Async Validation
 
 public extension MailchkClient {
-    /// Validate a single email address
-    /// - Parameter email: Email address to validate
-    /// - Returns: Validation result
+
+    /// Validate a single email address — async/await variant.
+    ///
+    /// The email is trimmed and lowercased before being sent.
     func validateEmail(_ email: String) async throws -> ValidationResult {
-        // Basic email format validation
-        try validateEmailFormat(email)
-        
-        let request = EmailValidationRequest(email: email.trimmingCharacters(in: .whitespacesAndNewlines))
-        return try await httpClient.post(
+        let normalized = try normalizeAndValidate(email)
+        return try await httpClient.get(
             path: "/check",
-            body: request,
+            queryItems: [URLQueryItem(name: "email", value: normalized)],
             responseType: ValidationResult.self
         )
     }
-    
-    /// Validate multiple email addresses (up to 100)
-    /// - Parameter emails: Array of email addresses to validate
-    /// - Returns: Bulk validation result
-    func validateEmails(_ emails: [String]) async throws -> BulkValidationResult {
+
+    /// Validate up to 100 email addresses — async/await variant.
+    ///
+    /// Each email is trimmed and lowercased before being sent.
+    /// Aggregate counts are computed client-side from the results list.
+    func validateBulk(_ emails: [String]) async throws -> BulkValidationResult {
         guard !emails.isEmpty else {
-            throw MailchkError.validationFailed(message: "Email list cannot be empty")
+            throw ValidationException(message: "Email list cannot be empty", code: nil)
         }
-        
         guard emails.count <= 100 else {
-            throw MailchkError.validationFailed(message: "Too many emails (maximum 100)")
+            throw ValidationException(message: "Too many emails: maximum is 100", code: nil)
         }
-        
-        // Validate all email formats
-        for (index, email) in emails.enumerated() {
+
+        let normalized: [String] = try emails.enumerated().map { index, email in
             do {
-                try validateEmailFormat(email)
+                return try normalizeAndValidate(email)
             } catch {
-                throw MailchkError.validationFailed(message: "Invalid email at index \(index): \(email)")
+                throw ValidationException(message: "Invalid email at index \(index): \(email)", code: nil)
             }
         }
-        
-        let trimmedEmails = emails.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-        let request = BulkEmailValidationRequest(emails: trimmedEmails)
-        
-        return try await httpClient.post(
+
+        let apiResp = try await httpClient.post(
             path: "/check/bulk",
-            body: request,
-            responseType: BulkValidationResult.self
+            body: ["emails": normalized],
+            responseType: BulkAPIResponse.self
         )
+
+        return BulkValidationResult(from: apiResp.results)
     }
 }
 
-// MARK: - Usage Information
+// MARK: - Sync (Completion Handler) Variants
 
 public extension MailchkClient {
-    /// Get API usage information
-    /// - Returns: Current usage statistics
-    func getUsage() async throws -> UsageInfo {
-        return try await httpClient.get(
-            path: "/usage",
-            responseType: UsageInfo.self
-        )
+
+    /// Validate a single email address — completion handler variant.
+    func validateEmail(_ email: String, completion: @escaping (Result<ValidationResult, Error>) -> Void) {
+        Task {
+            do {
+                let result = try await validateEmail(email)
+                completion(.success(result))
+            } catch {
+                completion(.failure(error))
+            }
+        }
+    }
+
+    /// Validate up to 100 email addresses — completion handler variant.
+    func validateBulk(_ emails: [String], completion: @escaping (Result<BulkValidationResult, Error>) -> Void) {
+        Task {
+            do {
+                let result = try await validateBulk(emails)
+                completion(.success(result))
+            } catch {
+                completion(.failure(error))
+            }
+        }
     }
 }
 
-// MARK: - Convenience Methods
+// MARK: - Helper Methods
 
 public extension MailchkClient {
-    /// Check if an email is valid
-    /// - Parameter email: Email address to check
-    /// - Returns: True if the email is valid
+
+    /// Returns true if the email is valid.
     func isValid(_ email: String) async throws -> Bool {
-        let result = try await validateEmail(email)
-        return result.valid
+        try await validateEmail(email).valid
     }
-    
-    /// Check if an email is from a disposable provider
-    /// - Parameter email: Email address to check
-    /// - Returns: True if the email is disposable
+
+    /// Returns true if the email is from a disposable provider.
     func isDisposable(_ email: String) async throws -> Bool {
-        let result = try await validateEmail(email)
-        return result.disposable
+        try await validateEmail(email).disposable
     }
-    
-    /// Check if an email is safe to use (valid and not high risk)
-    /// - Parameter email: Email address to check
-    /// - Returns: True if the email is safe
-    func isSafe(_ email: String) async throws -> Bool {
-        let result = try await validateEmail(email)
-        return result.isSafe
+
+    /// Returns the risk score string for the email ("low", "medium", "high", or "critical").
+    func getRiskScore(_ email: String) async throws -> String {
+        try await validateEmail(email).riskScore.rawValue
     }
-    
-    /// Get the risk score for an email
-    /// - Parameter email: Email address to check
-    /// - Returns: Risk score level
-    func getRiskScore(_ email: String) async throws -> RiskScore {
-        let result = try await validateEmail(email)
-        return result.riskScore
-    }
-    
-    /// Get the deliverability score for an email
-    /// - Parameter email: Email address to check
-    /// - Returns: Deliverability score (0-100)
+
+    /// Returns the deliverability score (0–100) for the email.
     func getDeliverabilityScore(_ email: String) async throws -> Int {
-        let result = try await validateEmail(email)
-        return result.deliverabilityScore
-    }
-    
-    /// Check if an email is deliverable
-    /// - Parameters:
-    ///   - email: Email address to check
-    ///   - threshold: Minimum deliverability score (default: 50)
-    /// - Returns: True if the email meets the deliverability threshold
-    func isDeliverable(_ email: String, threshold: Int = 50) async throws -> Bool {
-        let result = try await validateEmail(email)
-        return result.isDeliverable(threshold: threshold)
+        try await validateEmail(email).deliverabilityScore
     }
 }
 
-// MARK: - Email Format Validation
+// MARK: - Input Validation
 
-private extension MailchkClient {
-    /// Validate email format before sending to API
-    func validateEmailFormat(_ email: String) throws {
-        let trimmed = email.trimmingCharacters(in: .whitespacesAndNewlines)
-        
-        guard !trimmed.isEmpty else {
-            throw MailchkError.validationFailed(message: "Email cannot be empty")
-        }
-        
-        // Basic email format validation using NSDataDetector
-        let detector = try NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
-        let range = NSRange(location: 0, length: trimmed.utf16.count)
-        let matches = detector.matches(in: trimmed, options: [], range: range)
-        
-        let isValidEmail = matches.count == 1 &&
-                          matches.first?.url?.scheme == "mailto" &&
-                          matches.first?.range.location == 0 &&
-                          matches.first?.range.length == trimmed.utf16.count
-        
-        guard isValidEmail else {
-            throw MailchkError.validationFailed(message: "Invalid email format")
-        }
+private func normalizeAndValidate(_ email: String) throws -> String {
+    let trimmed = email.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else {
+        throw ValidationException(message: "Email cannot be empty", code: nil)
+    }
+    let range = NSRange(trimmed.startIndex..., in: trimmed)
+    guard emailRegex.firstMatch(in: trimmed, range: range) != nil else {
+        throw ValidationException(message: "Invalid email format: \(trimmed)", code: nil)
+    }
+    return trimmed.lowercased()
+}
+
+// MARK: - Internal API Response Type
+
+/// Wraps the raw API response for bulk validation (only `results` is returned by the API).
+internal struct BulkAPIResponse: Decodable {
+    let results: [ValidationResult]
+}
+
+// MARK: - Factory Extensions
+
+public extension MailchkClient {
+
+    /// Create a client from environment variables.
+    ///
+    /// Reads `MAILCHK_API_KEY`, `MAILCHK_BASE_URL` (optional), and `MAILCHK_TIMEOUT` (optional).
+    static func fromEnvironment() throws -> MailchkClient {
+        let configuration = try MailchkConfiguration.fromEnvironment()
+        return try MailchkClient(configuration: configuration)
+    }
+
+    /// Create a client using the builder pattern.
+    static func build(_ builderBlock: (MailchkConfigurationBuilder) -> Void) throws -> MailchkClient {
+        let builder = MailchkConfigurationBuilder()
+        builderBlock(builder)
+        let configuration = try builder.build()
+        return try MailchkClient(configuration: configuration)
     }
 }
